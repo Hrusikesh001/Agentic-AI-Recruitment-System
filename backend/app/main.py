@@ -91,7 +91,9 @@ def start_recruitment(request: RecruitmentRequest):
         "job_description": "",
         "approval_status": None,
         "hr_feedback": None,
-        "is_posted": False
+        "is_posted": False,
+        "job_id": None,
+        "posting_status": None
     }
 
     try:
@@ -158,6 +160,8 @@ def approve_recruitment(
             "status": "completed",
             "approval_status": result["approval_status"],
             "is_posted": result["is_posted"],
+            "job_id": result["job_id"],
+            "posting_status": result["posting_status"],
             "job_description": result["job_description"]
         }
 

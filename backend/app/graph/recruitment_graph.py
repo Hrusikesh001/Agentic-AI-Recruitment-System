@@ -1,6 +1,6 @@
 
 from typing import TypedDict, Optional
-
+from uuid import uuid4
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import interrupt
 from langgraph.checkpoint.memory import MemorySaver
@@ -17,6 +17,10 @@ class RecruitmentState(TypedDict):
     approval_status: Optional[str]
     hr_feedback: Optional[str]
     is_posted: bool
+
+    # New fields
+    job_id: Optional[str]
+    posting_status: Optional[str]
 
 
 
@@ -83,12 +87,19 @@ def revise_jd_node(state: RecruitmentState):
 # Node 4: Post the approved Job Description
 def post_jd_node(state: RecruitmentState):
 
-    # Placeholder for the actual job portal integration.
-    # We will connect a real job posting service later.
+    # Generate a unique Job ID
+    job_id = f"JOB-{uuid4().hex[:8].upper()}"
 
-    print("Approved Job Description is ready for posting.")
+    # Simulate publishing the job
+    print("\n========== JOB POSTED ==========")
+    print(f"Job ID: {job_id}")
+    print(f"Job Title: {state['job_title']}")
+    print("Posting Status: Posted")
+    print("================================\n")
 
     return {
+        "job_id": job_id,
+        "posting_status": "posted",
         "is_posted": True
     }
 
