@@ -92,8 +92,12 @@ def start_recruitment(request: RecruitmentRequest):
         "approval_status": None,
         "hr_feedback": None,
         "is_posted": False,
-        "job_id": None,
-        "posting_status": None
+        "job_id": "",
+        "posting_status": "",
+        "application_count": 0,
+        "minimum_applications": 10,
+        "monitoring_attempt": 0,
+        "max_monitoring_attempts": 3
     }
 
     try:

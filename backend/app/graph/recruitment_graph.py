@@ -22,6 +22,13 @@ class RecruitmentState(TypedDict):
     job_id: Optional[str]
     posting_status: Optional[str]
 
+    # Application monitoring information
+    application_count: int
+    minimum_applications: int
+    monitoring_attempt: int
+    max_monitoring_attempts: int
+
+
 
 
 # Node 1: Generate the initial Job Description
@@ -105,6 +112,123 @@ def post_jd_node(state: RecruitmentState):
 
 
 
+# Node 5: Wait for applications
+
+# Node 5: Initial 7-day waiting period
+def wait_for_applications_node(state: RecruitmentState):
+
+    print("Waiting period started: 7 days.")
+
+    return {
+        "monitoring_attempt": state["monitoring_attempt"] + 1
+    }
+
+
+
+# Node 6: Monitor applications
+
+# Node 6: Monitor applications
+def monitor_applications_node(state: RecruitmentState):
+
+    # Simulated application data for testing
+    if state["monitoring_attempt"] == 1:
+        received_applications = 6
+    else:
+        received_applications = 12
+
+    print(f"Applications received: {received_applications}")
+
+    return {
+        "application_count": received_applications
+    }
+
+
+
+# Node 7: Check application count
+def check_application_count(state: RecruitmentState):
+
+    if state["application_count"] >= state["minimum_applications"]:
+        print("Enough applications received.")
+        return "shortlist_candidates"
+
+    if state["monitoring_attempt"] >= 3:
+        print("Maximum monitoring attempts reached.")
+        return "shortlist_candidates"
+
+    print("Not enough applications received.")
+    return "modify_jd"
+
+
+
+# Node 8: Modify JD when applications are insufficient
+def modify_jd_node(state: RecruitmentState):
+
+    modification_request = f"""
+    You are an experienced technical recruiter.
+
+    The current job posting has received insufficient applications.
+
+    Job Title: {state["job_title"]}
+
+    Current Job Description:
+    {state["job_description"]}
+
+    Applications Received: {state["application_count"]}
+    Minimum Applications Required: {state["minimum_applications"]}
+
+    Your task:
+    Improve the existing Job Description to attract
+    more suitable candidates.
+
+    Consider:
+    1. Improving the job overview.
+    2. Making responsibilities clearer.
+    3. Reviewing required technical skills.
+    4. Adding relevant preferred skills.
+    5. Making the description more attractive to candidates.
+
+    Do not invent company information.
+    Keep the Job Description professional.
+    """
+
+    modified_jd = generate_job_description(
+        job_title=state["job_title"],
+        experience=state["experience"],
+        skills=state["skills"],
+        job_type=state["job_type"],
+        revision_feedback=modification_request
+    )
+
+    print("Job Description modified successfully.")
+
+    return {
+        "job_description": modified_jd,
+        "application_count": 0
+    }
+
+
+# Node 9: Wait 48 hours after modifying the JD
+
+# Node 9: Wait 48 hours after modifying the JD
+def wait_48_hours_node(state: RecruitmentState):
+
+    print("JD modified successfully.")
+    print("Waiting period started: 48 hours.")
+
+    return {
+        "monitoring_attempt": state["monitoring_attempt"] + 1
+    }
+
+
+# Node 10: Candidate shortlisting placeholder
+def shortlist_candidates_node(state: RecruitmentState):
+
+    print("Enough applications received.")
+    print("Moving to candidate shortlisting.")
+
+    return {}
+
+
 
 # Conditional routing after HR approval
 def route_after_approval(state: RecruitmentState):
@@ -116,21 +240,44 @@ def route_after_approval(state: RecruitmentState):
 
 
 # Build the LangGraph workflow
+
+# Build the LangGraph workflow
 def build_recruitment_graph():
 
     workflow = StateGraph(RecruitmentState)
 
-    # Register nodes
+    # Register all nodes
     workflow.add_node("generate_jd", generate_jd_node)
     workflow.add_node("hr_approval", hr_approval_node)
     workflow.add_node("revise_jd", revise_jd_node)
     workflow.add_node("post_jd", post_jd_node)
 
-    # Connect nodes
+    workflow.add_node(
+        "wait_for_applications",
+        wait_for_applications_node
+    )
+    workflow.add_node(
+        "monitor_applications",
+        monitor_applications_node
+    )
+    workflow.add_node(
+        "modify_jd",
+        modify_jd_node
+    )
+    workflow.add_node(
+        "wait_48_hours",
+        wait_48_hours_node
+    )
+    workflow.add_node(
+        "shortlist_candidates",
+        shortlist_candidates_node
+    )
+
+    # Initial workflow
     workflow.add_edge(START, "generate_jd")
     workflow.add_edge("generate_jd", "hr_approval")
 
-    # Conditional routing
+    # HR approval routing
     workflow.add_conditional_edges(
         "hr_approval",
         route_after_approval,
@@ -140,12 +287,34 @@ def build_recruitment_graph():
         }
     )
 
-    # Revisions must go back for HR approval
     workflow.add_edge("revise_jd", "hr_approval")
 
-    workflow.add_edge("post_jd", END)
+    # After posting, begin application monitoring
+    workflow.add_edge("post_jd", "wait_for_applications")
 
-    # Save workflow state during interruptions
+    workflow.add_edge(
+        "wait_for_applications",
+        "monitor_applications"
+    )
+
+    # Check application count
+    workflow.add_conditional_edges(
+        "monitor_applications",
+        check_application_count,
+        {
+            "shortlist_candidates": "shortlist_candidates",
+            "modify_jd": "modify_jd"
+        }
+    )
+
+    # Insufficient applications loop
+    workflow.add_edge("modify_jd", "wait_48_hours")
+    workflow.add_edge("wait_48_hours", "monitor_applications")
+
+    # End after shortlisting stage
+    workflow.add_edge("shortlist_candidates", END)
+
+    # Checkpointing
     memory = MemorySaver()
 
     return workflow.compile(checkpointer=memory)
