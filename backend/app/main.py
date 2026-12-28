@@ -1,9 +1,126 @@
+from pathlib import Path
+from fastapi import UploadFile, File, Form
+from app.models.candidate import Candidate
 from uuid import uuid4
 from langgraph.types import Command
 from app.graph.recruitment_graph import recruitment_graph
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from app.services.llm_service import generate_job_description
+
+
+app = FastAPI(
+    title="Agentic AI Recruitment System",
+    description="AI-powered recruitment automation platform",
+    version="1.0.0"
+)
+
+# Resume upload configuration
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+RESUME_UPLOAD_DIR = BACKEND_DIR / "uploads" / "resumes"
+
+MAX_RESUME_SIZE = 5 * 1024 * 1024  # 5 MB
+
+
+@app.post("/candidates/apply")
+async def apply_for_job(
+    job_id: str = Form(...),
+    full_name: str = Form(...),
+    email: str = Form(...),
+    phone: str = Form(""),
+    skills: str = Form(""),
+    experience_years: float = Form(0),
+    resume: UploadFile = File(...)
+):
+    try:
+        # 1. Validate the resume extension
+        original_filename = resume.filename or ""
+        file_extension = Path(original_filename).suffix.lower()
+
+        if file_extension not in [".pdf", ".docx"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Only PDF and DOCX resumes are allowed."
+            )
+
+        # 2. Read the uploaded file (with a 5 MB limit)
+        file_content = await resume.read(MAX_RESUME_SIZE + 1)
+
+        if len(file_content) > MAX_RESUME_SIZE:
+            raise HTTPException(
+                status_code=400,
+                detail="Resume size must not exceed 5 MB."
+            )
+
+        if not file_content:
+            raise HTTPException(
+                status_code=400,
+                detail="Uploaded resume is empty."
+            )
+
+        # 3. Check the file signature
+        if file_extension == ".pdf":
+            valid_file = file_content.startswith(b"%PDF-")
+        else:
+            valid_file = file_content.startswith(b"PK\x03\x04")
+
+        if not valid_file:
+            raise HTTPException(
+                status_code=400,
+                detail="The uploaded file does not match its extension."
+            )
+
+        # 4. Create the upload directory
+        RESUME_UPLOAD_DIR.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        # 5. Generate a unique filename
+        stored_filename = f"{uuid4().hex}{file_extension}"
+
+        file_path = RESUME_UPLOAD_DIR / stored_filename
+
+        # 6. Save the resume
+        file_path.write_bytes(file_content)
+
+        # 7. Create the candidate record
+        candidate = Candidate(
+            job_id=job_id,
+            full_name=full_name,
+            email=email,
+            phone=phone or None,
+            skills=[
+                skill.strip()
+                for skill in skills.split(",")
+                if skill.strip()
+            ],
+            experience_years=experience_years,
+            resume_filename=original_filename,
+            resume_path=str(
+                Path("uploads") / "resumes" / stored_filename
+            )
+        )
+
+        # 8. Return candidate information
+        return {
+            "success": True,
+            "message": "Candidate application received successfully.",
+            "candidate": candidate.model_dump(mode="json")
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Candidate application failed: {str(e)}"
+        )
+
+    finally:
+        await resume.close()
 
 
 class RecruitmentRequest(BaseModel):
@@ -19,11 +136,7 @@ class ApprovalRequest(BaseModel):
 
 
 
-app = FastAPI(
-    title="Agentic AI Recruitment System",
-    description="AI-powered recruitment automation platform",
-    version="1.0.0"
-)
+
 
 
 class JDRequest(BaseModel):
