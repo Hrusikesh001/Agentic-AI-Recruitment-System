@@ -18,6 +18,8 @@ class Candidate(BaseModel):
 
     skills: list[str] = Field(default_factory=list)
     experience_years: float = Field(default=0, ge=0)
+    education: Optional[str] = None
+    summary: Optional[str] = None
 
     resume_filename: Optional[str] = None
     resume_path: Optional[str] = None

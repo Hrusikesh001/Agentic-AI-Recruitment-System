@@ -8,6 +8,8 @@ from app.graph.recruitment_graph import recruitment_graph
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from app.services.llm_service import generate_job_description
+from app.services.resume_parser import extract_resume_text
+from app.services.resume_extractor import extract_candidate_details
 
 
 app = FastAPI(
@@ -25,6 +27,7 @@ MAX_RESUME_SIZE = 5 * 1024 * 1024  # 5 MB
 
 
 @app.post("/candidates/apply")
+
 async def apply_for_job(
     job_id: str = Form(...),
     full_name: str = Form(...),
@@ -80,40 +83,76 @@ async def apply_for_job(
 
         # 5. Generate a unique filename
         stored_filename = f"{uuid4().hex}{file_extension}"
-
         file_path = RESUME_UPLOAD_DIR / stored_filename
 
         # 6. Save the resume
         file_path.write_bytes(file_content)
 
-        # 7. Create the candidate record
+        # 7. Extract readable text from the resume
+        resume_text = extract_resume_text(str(file_path))
+
+        # 8. Extract structured information using Ollama
+        extracted_details = extract_candidate_details(resume_text)
+
+        print("Resume extraction completed successfully.")
+
+        # 9. Prepare skills from the application form
+        form_skills = [
+            skill.strip()
+            for skill in skills.split(",")
+            if skill.strip()
+        ]
+
+        # Combine form skills and resume skills without duplicates
+        combined_skills = list(dict.fromkeys(
+            form_skills + extracted_details.skills
+        ))
+
+        # 10. Use form values first, then resume values as fallback
+        final_phone = phone.strip() or extracted_details.phone
+
+        final_experience = (
+            experience_years
+            if experience_years > 0
+            else extracted_details.experience_years or 0
+        )
+
+        # 11. Create the candidate record
         candidate = Candidate(
             job_id=job_id,
+
+            # Application form is the source of truth
             full_name=full_name,
             email=email,
-            phone=phone or None,
-            skills=[
-                skill.strip()
-                for skill in skills.split(",")
-                if skill.strip()
-            ],
-            experience_years=experience_years,
+            phone=final_phone,
+
+            # Enriched using resume extraction
+            skills=combined_skills,
+            experience_years=final_experience,
+            education=extracted_details.education,
+            summary=extracted_details.summary,
+
             resume_filename=original_filename,
             resume_path=str(
                 Path("uploads") / "resumes" / stored_filename
             )
         )
 
-        # 8. Save candidate information in MongoDB
+        # 12. Save candidate information in MongoDB
         candidate_data = candidate.model_dump(mode="python")
-        result = candidates_collection.insert_one(candidate_data)
-        print(f"Candidate saved with MongoDB ID: {result.inserted_id}")
 
-        # 9. Return candidate information
+        result = candidates_collection.insert_one(candidate_data)
+
+        print(
+            f"Candidate saved with MongoDB ID: {result.inserted_id}"
+        )
+
+        # 13. Return candidate information
         return {
             "success": True,
-            "message": "Candidate application received and saved in MongoDB.",
+            "message": "Candidate application received, resume analyzed, and information saved in MongoDB.",
             "mongodb_id": str(result.inserted_id),
+            "extracted_resume_details": extracted_details.model_dump(mode="json"),
             "candidate": candidate.model_dump(mode="json")
         }
 
@@ -128,6 +167,7 @@ async def apply_for_job(
 
     finally:
         await resume.close()
+
 
 
 class RecruitmentRequest(BaseModel):
