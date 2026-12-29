@@ -27,7 +27,7 @@ database = client[MONGODB_DATABASE]
 
 # Select candidate collection
 candidates_collection = database["candidates"]
-
+jobs_collection = database["jobs"]
 
 def check_database_connection():
     client.admin.command("ping")

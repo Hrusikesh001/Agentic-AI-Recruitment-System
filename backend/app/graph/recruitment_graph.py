@@ -4,8 +4,9 @@ from uuid import uuid4
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import interrupt
 from langgraph.checkpoint.memory import MemorySaver
-
 from app.services.llm_service import generate_job_description
+from datetime import datetime, timezone
+from app.database import jobs_collection
 
 
 class RecruitmentState(TypedDict):
@@ -91,17 +92,41 @@ def revise_jd_node(state: RecruitmentState):
     }
 
 
-# Node 4: Post the approved Job Description
+
+# Node 4: Post and save the approved Job Description
 def post_jd_node(state: RecruitmentState):
 
-    # Generate a unique Job ID
-    job_id = f"JOB-{uuid4().hex[:8].upper()}"
+    # Reuse an existing Job ID if available.
+    job_id = state.get("job_id") or (
+        f"JOB-{uuid4().hex[:8].upper()}"
+    )
 
-    # Simulate publishing the job
+    # Prepare the job document for MongoDB.
+    job_document = {
+        "job_id": job_id,
+        "job_title": state["job_title"],
+        "job_description": state["job_description"],
+        "required_skills": state["skills"],
+        "experience": state["experience"],
+        "job_type": state["job_type"],
+        "approval_status": "approved",
+        "posting_status": "posted",
+        "is_posted": True,
+        "created_at": datetime.now(timezone.utc)
+    }
+
+    # Save or update the job in MongoDB.
+    jobs_collection.update_one(
+        {"job_id": job_id},
+        {"$set": job_document},
+        upsert=True
+    )
+
     print("\n========== JOB POSTED ==========")
     print(f"Job ID: {job_id}")
     print(f"Job Title: {state['job_title']}")
     print("Posting Status: Posted")
+    print("MongoDB Status: Saved")
     print("================================\n")
 
     return {
@@ -109,6 +134,7 @@ def post_jd_node(state: RecruitmentState):
         "posting_status": "posted",
         "is_posted": True
     }
+
 
 
 

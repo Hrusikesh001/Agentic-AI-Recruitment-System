@@ -46,13 +46,17 @@ def extract_candidate_details(resume_text: str) -> ResumeDetails:
         "summary": "Short professional summary or null"
     }}
 
-    Important rules:
+    Important rules: 
     1. Extract only information present in the resume.
     2. Do not invent or assume any information.
     3. If information is missing, return null.
     4. If experience is not mentioned, return null.
-    5. Skills must be a JSON array.
-    6. Return JSON only. Do not include Markdown.
+    5. Skills must be a flat JSON array.
+    6. Each skill must be a separate array element.
+    7. Do not group skills under categories like Frontend,
+       Backend, Programming, Databases, or Tools.
+    8. Split comma-separated skills into individual elements.
+    9. Return JSON only. Do not include Markdown.
 
     Resume text:
     {resume_text}
