@@ -1,3 +1,4 @@
+from app.database import candidates_collection
 from pathlib import Path
 from fastapi import UploadFile, File, Form
 from app.models.candidate import Candidate
@@ -103,10 +104,16 @@ async def apply_for_job(
             )
         )
 
-        # 8. Return candidate information
+        # 8. Save candidate information in MongoDB
+        candidate_data = candidate.model_dump(mode="python")
+        result = candidates_collection.insert_one(candidate_data)
+        print(f"Candidate saved with MongoDB ID: {result.inserted_id}")
+
+        # 9. Return candidate information
         return {
             "success": True,
-            "message": "Candidate application received successfully.",
+            "message": "Candidate application received and saved in MongoDB.",
+            "mongodb_id": str(result.inserted_id),
             "candidate": candidate.model_dump(mode="json")
         }
 
