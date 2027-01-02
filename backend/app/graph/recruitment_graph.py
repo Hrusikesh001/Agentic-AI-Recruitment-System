@@ -7,6 +7,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from app.services.llm_service import generate_job_description
 from datetime import datetime, timezone
 from app.database import jobs_collection
+from app.services.matching_service import rank_candidates_for_job
 
 
 class RecruitmentState(TypedDict):
@@ -28,6 +29,9 @@ class RecruitmentState(TypedDict):
     minimum_applications: int
     monitoring_attempt: int
     max_monitoring_attempts: int
+
+    shortlisted_candidates: list[dict]
+    shortlisting_status: Optional[str]
 
 
 
@@ -246,13 +250,52 @@ def wait_48_hours_node(state: RecruitmentState):
     }
 
 
-# Node 10: Candidate shortlisting placeholder
+
+# Node 10: Candidate shortlisting
 def shortlist_candidates_node(state: RecruitmentState):
 
-    print("Enough applications received.")
-    print("Moving to candidate shortlisting.")
+    print("\n========== CANDIDATE SHORTLISTING ==========")
 
-    return {}
+    print("Enough applications received.")
+    print("Analyzing and ranking candidates...")
+
+    job_id = state.get("job_id")
+
+    if not job_id:
+        raise ValueError(
+            "Job ID is missing. Cannot shortlist candidates."
+        )
+
+    # Run the candidate matching service.
+    ranked_candidates = rank_candidates_for_job(job_id)
+
+    if not ranked_candidates:
+        print("No candidates found for this job.")
+
+        return {
+            "shortlisted_candidates": [],
+            "shortlisting_status": "no_candidates"
+        }
+
+    print("\nCandidate Ranking:")
+
+    for rank, candidate in enumerate(
+        ranked_candidates, start=1
+    ):
+
+        print(f"\nRank: {rank}")
+        print(f"Name: {candidate['full_name']}")
+        print(f"Match Score: {candidate['match_score']}%")
+        print(f"Matched Skills: {candidate['matched_skills']}")
+        print(f"Missing Skills: {candidate['missing_skills']}")
+
+    print("\n============================================")
+
+    return {
+        "shortlisted_candidates": ranked_candidates,
+        "shortlisting_status": "completed"
+    }
+
 
 
 
